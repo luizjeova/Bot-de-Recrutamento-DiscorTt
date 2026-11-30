@@ -53,3 +53,12 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Recruitment bot records
+/discord_recruitment/data/

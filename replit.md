@@ -1,9 +1,16 @@
-# [Project name]
+# Bot de Recrutamento Discord
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staff e registrar decisões de aprovação ou reprovação.
 
 ## Run & Operate
 
+- `python -m discord_recruitment` — iniciar o bot do Discord
+- `DISCORD_TOKEN` — Secret obrigatório com o token do bot
+- `STAFF_CHANNEL_ID` — opcional; canal privado padrão para candidaturas
+- `GUILD_ID` — opcional; sincroniza comandos rapidamente em um servidor durante a configuração
+- `/painel canal_staff:#canal` — publicar o painel e definir o canal privado da staff
+- `python -m compileall discord_recruitment` — verificar a sintaxe Python
+- Consulte `discord_recruitment/README.md` para configurar o bot no Discord
 - `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
@@ -30,7 +37,9 @@ _Populate as you build — non-obvious choices a reader couldn't infer from the 
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+O bot apresenta um painel roxo com botão de inscrição, coleta os seis dados solicitados em duas etapas, publica os pedidos em um canal privado e permite à staff aprovar ou reprovar. O status e o vínculo entre cada mensagem e sua candidatura sobrevivem a reinicializações.
+
+As respostas completas permanecem na mensagem do canal da staff. O banco SQLite local guarda somente IDs, status, horários e configurações de canal.
 
 ## User preferences
 
