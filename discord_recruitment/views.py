@@ -5,6 +5,7 @@ from typing import Any
 import discord
 
 from . import database
+from .audit import publish_audit_event
 from .channels import ChannelConfigurationError, resolve_staff_channel
 
 
@@ -261,10 +262,11 @@ class ApplicationReasonModal(discord.ui.Modal):
             await interaction.followup.send(str(exc), ephemeral=True)
             return
 
-        application_id = database.create_application(
+        application_id, event_id = database.create_application(
             interaction.guild.id,
             self.owner_id,
             staff_channel.id,
+            values["nickname"],
         )
         values["candidate_user_id"] = self.owner_id
 
@@ -295,6 +297,11 @@ class ApplicationReasonModal(discord.ui.Modal):
             )
             return
 
+        logs_delivered = await publish_audit_event(interaction.client, event_id)
+        if not logs_delivered and database.get_logs_channel(interaction.guild.id):
+            logger.warning(
+                "A nova candidatura foi salva, mas o evento aguarda publicação no canal de logs."
+            )
         DRAFTS.pop(key, None)
         await interaction.followup.send(
             "Inscrição enviada com sucesso. A staff vai analisar e avisará você por "
@@ -356,7 +363,7 @@ class ReviewView(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        application, changed = database.decide_application(
+        application, changed, event_id = database.decide_application(
             interaction.message.id,
             new_status,
             interaction.user.id,
@@ -394,6 +401,7 @@ class ReviewView(discord.ui.View):
                     application["id"],
                 )
 
+        logs_delivered = await publish_audit_event(interaction.client, event_id)
         dm_sent = await self._notify_candidate(interaction, application, new_status)
         result_text = (
             f"Candidatura #{application['id']} marcada como "
@@ -405,6 +413,11 @@ class ReviewView(discord.ui.View):
             result_text += (
                 " Não consegui enviar a mensagem privada; o candidato pode ter "
                 "bloqueado DMs do servidor."
+            )
+        if not logs_delivered and database.get_logs_channel(application["guild_id"]):
+            result_text += (
+                " A decisão foi salva e será reenviada ao canal de logs; "
+                "confira as permissões do bot."
             )
         await interaction.followup.send(result_text, ephemeral=True)
 

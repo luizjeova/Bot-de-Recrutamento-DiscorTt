@@ -7,7 +7,7 @@ Bot em Python com `discord.py` para publicar um painel de recrutamento, coletar 
 1. Crie uma aplicação no [Discord Developer Portal](https://discord.com/developers/applications) e adicione um usuário de bot.
 2. Copie o token na seção **Bot** e salve-o no Secret `DISCORD_TOKEN` do projeto. Não coloque o token em arquivos ou mensagens.
 3. Em **OAuth2 → URL Generator**, marque os escopos `bot` e `applications.commands`.
-4. Conceda ao bot as permissões necessárias para ler e enviar mensagens, incorporar links e usar comandos de aplicação.
+4. Conceda ao bot permissão para ver canais, ler histórico, enviar mensagens, incorporar links e usar comandos de aplicação.
 5. Convide o bot para o servidor e confirme que a staff tem um canal de texto privado. O bot verifica se `@everyone` não pode ver esse canal.
 
 O bot usa apenas a intenção de servidores. Não é necessário habilitar as intenções privilegiadas de membros ou conteúdo de mensagens.
@@ -23,22 +23,25 @@ python -m discord_recruitment
 
 No Replit, `DISCORD_TOKEN` deve ficar em **Secrets**. O processo do bot pode ser iniciado pelo workflow configurado para `python -m discord_recruitment`.
 
-Variáveis opcionais:
+Variável opcional:
 
-- `STAFF_CHANNEL_ID`: ID do canal privado que receberá candidaturas. Se não for definido, escolha o canal na primeira execução de `/painel`.
-- `GUILD_ID`: ID do servidor onde os comandos serão sincronizados durante a configuração. Isso acelera a disponibilidade do comando nesse servidor; sem ele, `/painel` é sincronizado globalmente e pode demorar a aparecer.
+- `GUILD_ID`: ID do servidor onde os comandos serão sincronizados durante a configuração. Isso acelera a disponibilidade dos comandos nesse servidor; sem ele, os comandos são sincronizados globalmente e podem demorar a aparecer.
 
-## 3. Publicar o painel
+## 3. Configurar os canais e publicar
 
-Em um canal de texto onde o bot possa enviar mensagens e embeds, um administrador executa:
+Um administrador configura três canais diferentes:
 
 ```text
-/painel canal_staff:#canal-privado-da-staff
+/configurar_inscricoes canal:#recrutamento
+/configurar_staff canal:#staff-recrutamento
+/configurar_logs canal:#logs-recrutamento
 ```
 
-O painel é publicado no canal em que `/painel` foi executado. O canal privado escolhido fica salvo para as próximas candidaturas e publicações.
+O canal de inscrições precisa estar visível aos candidatos; os canais da staff e de logs precisam ser privados para `@everyone`. O bot valida as permissões antes de salvar cada escolha.
 
-## 4. Fluxo da candidatura
+Depois, um administrador executa `/painel`. O formulário é publicado no canal de inscrições configurado. Se esse canal ainda não foi definido, o comando mantém o comportamento anterior e usa o canal em que foi executado. O parâmetro antigo `canal_staff` continua aceito para compatibilidade.
+
+## 4. Candidaturas, pesquisa e estatísticas
 
 O botão **Fazer inscrição** abre os campos em duas etapas porque os modais do Discord aceitam no máximo cinco campos de texto:
 
@@ -49,12 +52,25 @@ Ao enviar, a candidatura aparece no canal privado com status **🟡 PENDENTE**. 
 
 Se o candidato tiver mensagens privadas bloqueadas, a decisão continua registrada e a staff verá que o aviso não pôde ser entregue.
 
+Comandos disponíveis para membros com acesso ao canal privado da staff:
+
+- `/buscar_candidato consulta:` pesquisa por nickname ou ID do Discord, mostra inscrições, decisões e entrevistas. O resultado inclui o botão **Agendar entrevista**.
+- `/estatisticas` mostra total, aprovados, reprovados e pendentes, calculados a partir das inscrições salvas.
+- `/historico limite:` lista inscrições, decisões e entrevistas, com nickname, responsável e data/hora. Os resultados são privados e podem ser paginados.
+
+## 5. Entrevistas e logs
+
+Na pesquisa de um candidato, a staff seleciona **Agendar entrevista** e informa data e hora em ISO 8601 com fuso, por exemplo `2026-12-05T19:30:00-04:00`. O candidato recebe a data no horário local exibido pelo Discord. A mensagem privada da staff inclui um botão para registrar o resultado da entrevista.
+
+O canal privado de logs recebe eventos de novas inscrições, aprovações, reprovações, entrevistas e alterações de configuração. Eventos não publicados ficam na fila persistente do SQLite e são tentados novamente quando o bot reinicia ou quando o canal de logs é configurado. O resultado de uma entrevista é salvo no histórico; o candidato não recebe uma mensagem extra sobre esse resultado.
+
 ## Armazenamento
 
-O SQLite local salva somente o servidor, o canal, o usuário, o status, as datas e os IDs das mensagens de candidatura para manter os botões funcionando após reinicializações. As respostas do formulário ficam na mensagem do canal da staff, não são duplicadas no banco. Rascunhos incompletos ficam apenas na memória e expiram após dez minutos.
+O SQLite local preserva inscrições, nicknames, decisões, histórico, entrevistas e configurações após reinicializações. O bot usa migrações aditivas e não substitui o banco existente. Respostas completas do formulário ficam nas mensagens do canal privado da staff; os logs não duplicam idade, disponibilidade ou motivo. Rascunhos incompletos continuam apenas na memória e expiram após dez minutos.
 
-## Verificação rápida
+## Testes
 
 ```bash
 python -m compileall discord_recruitment
+python -m unittest discover -s discord_recruitment/tests -v
 ```

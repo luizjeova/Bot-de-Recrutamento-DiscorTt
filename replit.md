@@ -6,10 +6,12 @@ Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staf
 
 - `python -m discord_recruitment` — iniciar o bot do Discord
 - `DISCORD_TOKEN` — Secret obrigatório com o token do bot
-- `STAFF_CHANNEL_ID` — opcional; canal privado padrão para candidaturas
 - `GUILD_ID` — opcional; sincroniza comandos rapidamente em um servidor durante a configuração
-- `/painel canal_staff:#canal` — publicar o painel e definir o canal privado da staff
+- `/painel` — publicar o recrutamento no canal público configurado
+- `/configurar_inscricoes`, `/configurar_staff`, `/configurar_logs` — separar os canais do fluxo
+- `/buscar_candidato`, `/estatisticas`, `/historico` — consultar dados da staff
 - `python -m compileall discord_recruitment` — verificar a sintaxe Python
+- `python -m unittest discover -s discord_recruitment/tests -v` — executar os testes do bot
 - Consulte `discord_recruitment/README.md` para configurar o bot no Discord
 - `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
 - `pnpm run typecheck` — full typecheck across all packages
@@ -20,6 +22,7 @@ Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staf
 
 ## Stack
 
+- Bot: Python 3.12, `discord.py` 2.7
 - pnpm workspaces, Node.js 24, TypeScript 5.9
 - API: Express 5
 - DB: PostgreSQL + Drizzle ORM
@@ -29,17 +32,26 @@ Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staf
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `discord_recruitment/bot.py` — comandos slash, sincronização e recuperação de nicknames antigos
+- `discord_recruitment/views.py` — painel, inscrição em duas etapas e revisão da staff
+- `discord_recruitment/interviews.py` — agendamento, DM e registro de resultado da entrevista
+- `discord_recruitment/database.py` — SQLite, migrações aditivas, estatísticas e histórico
+- `discord_recruitment/audit.py` — eventos no canal privado de logs
+- `discord_recruitment/channels.py` — validação de permissões e separação de canais
+- `discord_recruitment/tests/` — testes automatizados com banco temporário
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- Estatísticas são calculadas a partir das candidaturas salvas, sem contadores paralelos.
+- Decisões e ações administrativas são registradas como eventos duráveis no SQLite.
+- Os resultados de entrevistas são registrados pela mensagem persistente da staff; isso evita criar comandos slash além da lista do produto.
+- O histórico antigo recebe nickname do embed original quando a mensagem ainda está acessível; uma decisão antiga nunca é removida se não for possível recuperá-lo.
 
 ## Product
 
-O bot apresenta um painel roxo com botão de inscrição, coleta os seis dados solicitados em duas etapas, publica os pedidos em um canal privado e permite à staff aprovar ou reprovar. O status e o vínculo entre cada mensagem e sua candidatura sobrevivem a reinicializações.
+O bot apresenta um painel roxo com botão de inscrição, coleta os seis dados solicitados em duas etapas, publica os pedidos em um canal privado e permite à staff aprovar ou reprovar. Também tem estatísticas, histórico, busca por nickname ou ID, agendamento de entrevistas, DM ao candidato, configuração de três canais e logs de auditoria.
 
-As respostas completas permanecem na mensagem do canal da staff. O banco SQLite local guarda somente IDs, status, horários e configurações de canal.
+O SQLite local preserva candidaturas, nicknames, decisões, entrevistas, resultados, canais e fila de logs. As respostas completas do formulário permanecem na mensagem privada da staff; os logs não copiam esses dados.
 
 ## User preferences
 
