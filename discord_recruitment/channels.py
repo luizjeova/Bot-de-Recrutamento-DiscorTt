@@ -23,6 +23,48 @@ def validate_logs_channel(
     validate_private_channel(channel, guild, bot_member, "de logs")
 
 
+def validate_results_channel(
+    channel: discord.TextChannel,
+    guild: discord.Guild,
+    bot_member: discord.Member | None,
+) -> None:
+    validate_registration_channel(channel, guild, bot_member)
+
+
+def validate_admin_private_channel(
+    channel: discord.TextChannel,
+    guild: discord.Guild,
+    bot_member: discord.Member | None,
+    purpose: str,
+) -> None:
+    validate_private_channel(channel, guild, bot_member, purpose)
+
+
+def validate_private_category(
+    category: discord.CategoryChannel,
+    guild: discord.Guild,
+    bot_member: discord.Member | None,
+    purpose: str,
+) -> None:
+    if category.guild.id != guild.id:
+        raise ChannelConfigurationError(
+            f"A categoria {purpose} precisa pertencer a este servidor."
+        )
+    if category.permissions_for(guild.default_role).view_channel:
+        raise ChannelConfigurationError(
+            f"A categoria {purpose} precisa estar privada para @everyone."
+        )
+    if bot_member is None:
+        raise ChannelConfigurationError(
+            f"O bot não conseguiu confirmar suas permissões na categoria {purpose}."
+        )
+    bot_permissions = category.permissions_for(bot_member)
+    if not bot_permissions.view_channel or not bot_permissions.manage_channels:
+        raise ChannelConfigurationError(
+            f"O bot precisa ver a categoria {purpose} e ter permissão para gerenciar canais."
+        )
+
+
 def validate_private_channel(
     channel: discord.TextChannel,
     guild: discord.Guild,
@@ -88,7 +130,7 @@ def validate_channel_separation(
 ) -> None:
     if channel_id in {other_id for other_id in other_channel_ids if other_id is not None}:
         raise ChannelConfigurationError(
-            "Use canais diferentes para inscrições, staff e logs."
+            "Não use o mesmo canal para configurações administrativas diferentes."
         )
 
 

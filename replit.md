@@ -8,6 +8,7 @@ Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staf
 - `DISCORD_TOKEN` — Secret obrigatório com o token do bot
 - `GUILD_ID` — opcional; sincroniza comandos rapidamente em um servidor durante a configuração
 - `/painel` — publicar o recrutamento no canal público configurado
+- `/config painel` — abrir o painel privado de configuração; exige Gerenciar Servidor
 - `/configurar_inscricoes`, `/configurar_staff`, `/configurar_logs` — separar os canais do fluxo
 - `/buscar_candidato`, `/estatisticas`, `/historico` — consultar dados da staff
 - `python -m compileall discord_recruitment` — verificar a sintaxe Python
@@ -38,12 +39,15 @@ Bot em Python com `discord.py` para receber candidaturas, encaminhá-las à staf
 - `discord_recruitment/database.py` — SQLite, migrações aditivas, estatísticas e histórico
 - `discord_recruitment/audit.py` — eventos no canal privado de logs
 - `discord_recruitment/channels.py` — validação de permissões e separação de canais
+- `discord_recruitment/admin_panel.py` — seletores privados de canais, categorias e cargos
+- `discord_recruitment/permissions.py` — permissões por cargo e compatibilidade com o acesso atual da staff
 - `discord_recruitment/tests/` — testes automatizados com banco temporário
 
 ## Architecture decisions
 
 - Estatísticas são calculadas a partir das candidaturas salvas, sem contadores paralelos.
 - Decisões e ações administrativas são registradas como eventos duráveis no SQLite.
+- O painel administrativo é privado, com salvamento imediato; listas vazias configuradas não reabrem acesso legado.
 - Os resultados de entrevistas são registrados pela mensagem persistente da staff; isso evita criar comandos slash além da lista do produto.
 - O histórico antigo recebe nickname do embed original quando a mensagem ainda está acessível; uma decisão antiga nunca é removida se não for possível recuperá-lo.
 

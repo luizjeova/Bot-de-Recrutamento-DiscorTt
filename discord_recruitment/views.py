@@ -7,6 +7,7 @@ import discord
 from . import database
 from .audit import publish_audit_event
 from .channels import ChannelConfigurationError, resolve_staff_channel
+from .permissions import is_authorized_for_action
 
 
 logger = logging.getLogger(__name__)
@@ -355,9 +356,24 @@ class ReviewView(discord.ui.View):
             return
 
         channel = interaction.channel
-        if channel is None or not channel.permissions_for(interaction.user).view_channel:
+        capability = (
+            "application_approve"
+            if new_status == "approved"
+            else "application_reject"
+        )
+        if (
+            channel is None
+            or not isinstance(interaction.user, discord.Member)
+            or not is_authorized_for_action(
+                interaction.user,
+                capability,
+                channel=channel,
+                legacy_staff_fallback=True,
+            )
+        ):
             await interaction.response.send_message(
-                "Somente a staff com acesso a este canal pode revisar candidaturas.",
+                "Seu cargo não está autorizado a tomar esta decisão ou você não tem "
+                "acesso ao canal da staff.",
                 ephemeral=True,
             )
             return

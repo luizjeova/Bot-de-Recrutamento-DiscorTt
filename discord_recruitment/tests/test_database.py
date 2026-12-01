@@ -77,14 +77,22 @@ class DatabaseTests(unittest.TestCase):
         with sqlite3.connect(database.DB_PATH) as connection:
             self.assertEqual(
                 connection.execute("PRAGMA user_version").fetchone()[0],
-                2,
+                3,
             )
             audit_columns = {
                 row[1]
                 for row in connection.execute("PRAGMA table_info(audit_events)")
             }
+            table_names = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
         self.assertIn("published_at", audit_columns)
         self.assertIn("logs_message_id", audit_columns)
+        self.assertIn("admin_role_permissions", table_names)
+        self.assertIn("admin_capability_policies", table_names)
 
     def test_settings_are_persisted_and_changes_are_audited(self) -> None:
         database.initialize()
@@ -108,6 +116,91 @@ class DatabaseTests(unittest.TestCase):
         database.mark_audit_event_published(logs_event, 999)
         self.assertEqual(len(database.get_pending_audit_events(100)), 2)
         self.assertIsNone(database.set_logs_channel(100, 400, actor_id=900))
+
+    def test_admin_panel_settings_and_role_lists_are_persistent_and_audited(self) -> None:
+        database.initialize()
+
+        channel_event = database.set_admin_channel_setting(
+            500,
+            "results",
+            600,
+            actor_id=900,
+        )
+        category_event = database.set_admin_channel_setting(
+            500,
+            "support_category",
+            601,
+            actor_id=900,
+        )
+        self.assertEqual(
+            database.get_admin_channel_settings(500),
+            {
+                "registration": None,
+                "staff": None,
+                "logs": None,
+                "results": 600,
+                "punishments": None,
+                "punishment_removals": None,
+                "support_category": 601,
+                "proof_category": None,
+            },
+        )
+        self.assertEqual(
+            database.get_audit_event(channel_event)["event_type"],
+            "admin_config_changed",
+        )
+        self.assertEqual(
+            database.get_audit_event(category_event)["event_type"],
+            "admin_config_changed",
+        )
+
+        add_event = database.update_authorized_roles(
+            500,
+            "application_approve",
+            [701, 702],
+            900,
+            action="add",
+        )
+        self.assertEqual(
+            database.get_authorized_role_ids(500, "application_approve"),
+            [701, 702],
+        )
+        database.update_authorized_roles(
+            500,
+            "application_approve",
+            [701],
+            900,
+            action="remove",
+        )
+        self.assertEqual(
+            database.get_authorized_role_ids(500, "application_approve"),
+            [702],
+        )
+        self.assertEqual(
+            database.get_audit_event(add_event)["event_type"],
+            "admin_config_changed",
+        )
+        database.update_authorized_roles(
+            500,
+            "application_approve",
+            [],
+            900,
+            action="clear",
+        )
+        self.assertEqual(
+            database.get_authorized_role_ids(500, "application_approve"),
+            [],
+        )
+        self.assertTrue(
+            database.is_capability_configured(500, "application_approve")
+        )
+        with self.assertRaises(ValueError):
+            database.update_authorized_roles(
+                500,
+                "application_approve",
+                [500],
+                900,
+            )
 
     def test_statistics_search_and_decisions_use_saved_applications(self) -> None:
         database.initialize()

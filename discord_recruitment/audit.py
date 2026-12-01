@@ -17,11 +17,14 @@ EVENT_TITLES = {
     "interview_scheduled": "Entrevista agendada",
     "interview_result": "Resultado da entrevista",
     "channel_configured": "Canal administrativo alterado",
+    "admin_config_changed": "Configuração administrativa alterada",
 }
 SETTING_LABELS = {
     "inscrições": "Canal público de inscrições",
     "staff": "Canal privado da staff",
     "logs": "Canal privado de logs",
+    **database.ADMIN_CHANNEL_LABELS,
+    **database.ROLE_CAPABILITY_LABELS,
 }
 
 
@@ -65,6 +68,40 @@ def _describe_event(event: dict[str, Any], details: dict[str, Any]) -> str:
             f"{SETTING_LABELS.get(setting, 'Configuração de canal')}: "
             f"{old_channel} → <#{new_id}>."
         )
+    if event_type == "admin_config_changed":
+        setting = details.get("setting", "")
+        label = SETTING_LABELS.get(setting, "Configuração administrativa")
+        old_value = details.get("old_value")
+        new_value = details.get("new_value")
+        if details.get("value_type") == "roles":
+            old_text = (
+                ", ".join(f"<@&{role_id}>" for role_id in old_value)
+                if old_value
+                else "nenhum cargo"
+            )
+            new_text = (
+                ", ".join(f"<@&{role_id}>" for role_id in new_value)
+                if new_value
+                else "nenhum cargo"
+            )
+            action = details.get("action", "replace")
+            action_labels = {
+                "add": "adicionou",
+                "remove": "removeu",
+                "replace": "substituiu",
+                "clear": "limpou",
+            }
+            return (
+                f"{label}: {action_labels.get(action, 'alterou')} a lista de cargos. "
+                f"Antes: {old_text}. Agora: {new_text}."
+            )
+        if setting.endswith("_category"):
+            old_text = f"categoria `{old_value}`" if old_value else "não configurada"
+            new_text = f"categoria `{new_value}`" if new_value else "não configurada"
+        else:
+            old_text = f"<#{old_value}>" if old_value else "não configurado"
+            new_text = f"<#{new_value}>" if new_value else "não configurado"
+        return f"{label}: {old_text} → {new_text}."
     return "Evento administrativo registrado."
 
 

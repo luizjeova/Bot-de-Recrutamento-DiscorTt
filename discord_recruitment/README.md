@@ -41,6 +41,18 @@ O canal de inscrições precisa estar visível aos candidatos; os canais da staf
 
 Depois, um administrador executa `/painel`. O formulário é publicado no canal de inscrições configurado. Se esse canal ainda não foi definido, o comando mantém o comportamento anterior e usa o canal em que foi executado. O parâmetro antigo `canal_staff` continua aceito para compatibilidade.
 
+### Painel administrativo
+
+Execute `/config painel` com a permissão **Gerenciar Servidor**. O painel é privado e somente quem o abriu pode interagir. Use o menu para alternar entre canais de recrutamento, logs, categorias e cargos autorizados. Cada escolha é salva imediatamente no SQLite e registrada no histórico administrativo.
+
+O painel oferece configurações de inscrições, análise da staff, resultados, logs, punições, remoções de punições e categorias de atendimento/provas. Canais de resultados precisam ser públicos; canais da staff, logs, punições e categorias precisam ser privados para `@everyone`. Os canais de texto administrativos não podem ser reutilizados em duas configurações.
+
+Na seção de cargos, selecione uma permissão, escolha adicionar/remover/substituir, selecione os cargos e aplique. **Limpar todos** pede confirmação e deixa a ação bloqueada para todos, exceto o proprietário, até novos cargos serem definidos. `@everyone` não pode ser autorizado.
+
+Os comandos `/configurar_inscricoes`, `/configurar_staff` e `/configurar_logs` continuam disponíveis. Eles mantêm a configuração direta dos três canais que já possuíam.
+
+O painel também armazena destinos e cargos para os módulos dependentes. As funções de resultados públicos, punições, atendimento, cargos temporários, votações e avaliações serão conectadas nas respectivas etapas de implementação.
+
 ## 4. Candidaturas, pesquisa e estatísticas
 
 O botão **Fazer inscrição** abre os campos em duas etapas porque os modais do Discord aceitam no máximo cinco campos de texto:

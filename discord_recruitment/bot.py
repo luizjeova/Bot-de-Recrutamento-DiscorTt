@@ -8,6 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from . import database
+from .admin_panel import AdminConfigPanelView, admin_panel_embed
 from .audit import flush_pending_audit_events, publish_audit_event
 from .channels import (
     ChannelConfigurationError,
@@ -21,6 +22,7 @@ from .channels import (
 from .config import Settings
 from .history import HistoryPaginationView, history_embed
 from .interviews import InterviewResultView, ScheduleInterviewView
+from .permissions import is_authorized_for_action
 from .views import RecruitmentPanelView, ReviewView, recruitment_panel_embed
 
 
@@ -129,6 +131,11 @@ class RecruitmentBot(commands.Bot):
 
 
 class RecruitmentCommands(commands.Cog):
+    config = app_commands.Group(
+        name="config",
+        description="Configura os canais, categorias e cargos do H4RD.",
+    )
+
     def __init__(self, bot: RecruitmentBot) -> None:
         self.bot = bot
 
@@ -149,7 +156,11 @@ class RecruitmentCommands(commands.Cog):
             return False
         return True
 
-    async def _require_staff(self, interaction: discord.Interaction) -> bool:
+    async def _require_staff(
+        self,
+        interaction: discord.Interaction,
+        capability: str,
+    ) -> bool:
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message(
                 "Este comando só pode ser usado dentro de um servidor.",
@@ -161,9 +172,15 @@ class RecruitmentCommands(commands.Cog):
         except ChannelConfigurationError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
             return False
-        if not staff_channel.permissions_for(interaction.user).view_channel:
+        if not is_authorized_for_action(
+            interaction.user,
+            capability,
+            channel=staff_channel,
+            legacy_staff_fallback=True,
+        ):
             await interaction.response.send_message(
-                "Este comando está disponível apenas para a staff.",
+                "Seu cargo não está autorizado a consultar esses dados ou você não "
+                "tem acesso ao canal privado da staff.",
                 ephemeral=True,
             )
             return False
@@ -175,18 +192,26 @@ class RecruitmentCommands(commands.Cog):
         target_channel_id: int,
         target_name: str,
     ) -> None:
-        channel_settings = database.get_channel_settings(guild_id)
-        staff_channel_id = (
-            database.get_staff_channel(guild_id)
-            or self.bot.settings.staff_channel_id
-        )
-        other_ids: list[int | None] = []
-        if target_name != "inscrições":
-            other_ids.append(channel_settings["registration_channel_id"])
-        if target_name != "staff":
-            other_ids.append(staff_channel_id)
-        if target_name != "logs":
-            other_ids.append(channel_settings["logs_channel_id"])
+        target_setting = {
+            "inscrições": "registration",
+            "staff": "staff",
+            "logs": "logs",
+        }.get(target_name, target_name)
+        settings = database.get_admin_channel_settings(guild_id)
+        other_ids = [
+            settings[key]
+            for key in (
+                "registration",
+                "staff",
+                "results",
+                "logs",
+                "punishments",
+                "punishment_removals",
+            )
+            if key != target_setting
+        ]
+        if target_setting != "staff" and settings["staff"] is None:
+            other_ids.append(self.bot.settings.staff_channel_id)
         validate_channel_separation(target_channel_id, other_ids)
 
     def _audit_delivery_note(self, guild_id: int, delivered: bool) -> str:
@@ -196,6 +221,30 @@ class RecruitmentCommands(commands.Cog):
                 "ao canal de logs; confira as permissões do bot."
             )
         return ""
+
+    @config.command(
+        name="painel",
+        description="Abre o painel de configuração administrativa do H4RD.",
+    )
+    @app_commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    async def config_painel(self, interaction: discord.Interaction) -> None:
+        if not await self._has_manage_server(interaction):
+            return
+        if interaction.guild is None:
+            return
+        await interaction.response.send_message(
+            embed=admin_panel_embed(
+                interaction.guild.id,
+                staff_fallback_id=self.bot.settings.staff_channel_id,
+            ),
+            view=AdminConfigPanelView(
+                self.bot,
+                interaction.guild.id,
+                interaction.user.id,
+            ),
+            ephemeral=True,
+        )
 
     @app_commands.command(
         name="painel",
@@ -255,10 +304,10 @@ class RecruitmentCommands(commands.Cog):
                 interaction.guild,
                 bot_member,
             )
-            channel_settings = database.get_channel_settings(interaction.guild.id)
-            validate_channel_separation(
+            self._assert_channels_are_separate(
+                interaction.guild.id,
                 registration_channel.id,
-                [staff_channel.id, channel_settings["logs_channel_id"]],
+                "inscrições",
             )
             staff_event_id = database.set_staff_channel(
                 interaction.guild.id,
@@ -434,7 +483,10 @@ class RecruitmentCommands(commands.Cog):
     )
     @app_commands.guild_only()
     async def estatisticas(self, interaction: discord.Interaction) -> None:
-        if not await self._require_staff(interaction):
+        if not await self._require_staff(
+            interaction,
+            "candidate_statistics_view",
+        ):
             return
         if interaction.guild is None:
             return
@@ -460,7 +512,7 @@ class RecruitmentCommands(commands.Cog):
         interaction: discord.Interaction,
         consulta: app_commands.Range[str, 1, 100],
     ) -> None:
-        if not await self._require_staff(interaction):
+        if not await self._require_staff(interaction, "candidate_history_view"):
             return
         if interaction.guild is None:
             return
@@ -612,7 +664,7 @@ class RecruitmentCommands(commands.Cog):
         interaction: discord.Interaction,
         limite: app_commands.Range[int, 1, 100] = 40,
     ) -> None:
-        if not await self._require_staff(interaction):
+        if not await self._require_staff(interaction, "candidate_history_view"):
             return
         if interaction.guild is None:
             return

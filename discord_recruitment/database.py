@@ -7,7 +7,7 @@ from typing import Any
 
 DB_PATH = Path(__file__).resolve().parent / "data" / "recruitment.sqlite3"
 VALID_STATUSES = {"pending", "approved", "rejected"}
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 HISTORY_EVENT_TYPES = (
     "application_submitted",
     "application_approved",
@@ -15,6 +15,43 @@ HISTORY_EVENT_TYPES = (
     "interview_scheduled",
     "interview_result",
 )
+ADMIN_CHANNEL_LABELS = {
+    "registration": "Canal público de inscrições",
+    "staff": "Canal privado da staff",
+    "results": "Canal público de resultados",
+    "logs": "Canal privado de logs",
+    "punishments": "Canal privado de punições",
+    "punishment_removals": "Canal privado de remoção de punições",
+    "support_category": "Categoria de atendimento",
+    "proof_category": "Categoria de provas",
+}
+ADMIN_CHANNEL_COLUMNS = {
+    "results": "results_channel_id",
+    "punishments": "punishments_channel_id",
+    "punishment_removals": "punishment_removals_channel_id",
+    "support_category": "support_category_id",
+    "proof_category": "proof_category_id",
+}
+ROLE_CAPABILITY_LABELS = {
+    "application_approve": "Aprovar inscrições",
+    "application_reject": "Reprovar inscrições",
+    "staff_test_review": "Avaliar testes de staff",
+    "pvp_test_review": "Avaliar testes de PvP",
+    "candidate_history_view": "Consultar histórico de candidatos",
+    "candidate_statistics_view": "Consultar estatísticas de inscrições",
+    "punishment_history_view": "Consultar registros de punições",
+    "temporary_role_assign": "Atribuir cargos temporários",
+    "temporary_role_remove": "Remover cargos temporários",
+    "temporary_role_view": "Consultar cargos temporários",
+    "staff_vote_create": "Criar votações da staff",
+    "staff_vote_cast": "Votar em decisões da staff",
+    "staff_vote_close": "Encerrar votações da staff",
+    "staff_vote_results": "Consultar resultados de votações",
+    "member_evaluate": "Avaliar membros",
+    "member_evaluation_view": "Consultar avaliações",
+    "member_evaluation_remove": "Remover avaliações",
+    "member_evaluation_stats": "Consultar estatísticas de avaliações",
+}
 
 
 def _connect() -> sqlite3.Connection:
@@ -226,6 +263,45 @@ def initialize() -> None:
         if current_version < 2:
             _ensure_column(connection, "audit_events", "published_at", "TEXT")
             _ensure_column(connection, "audit_events", "logs_message_id", "INTEGER")
+            connection.execute("PRAGMA user_version = 2")
+
+        if current_version < 3:
+            for column_name in ADMIN_CHANNEL_COLUMNS.values():
+                _ensure_column(
+                    connection,
+                    "channel_settings",
+                    column_name,
+                    "INTEGER",
+                )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admin_role_permissions (
+                    guild_id INTEGER NOT NULL,
+                    capability TEXT NOT NULL,
+                    role_id INTEGER NOT NULL,
+                    changed_by INTEGER NOT NULL,
+                    changed_at TEXT NOT NULL,
+                    PRIMARY KEY (guild_id, capability, role_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_admin_roles_capability
+                ON admin_role_permissions(guild_id, capability)
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admin_capability_policies (
+                    guild_id INTEGER NOT NULL,
+                    capability TEXT NOT NULL,
+                    configured_by INTEGER NOT NULL,
+                    configured_at TEXT NOT NULL,
+                    PRIMARY KEY (guild_id, capability)
+                )
+                """
+            )
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
@@ -359,6 +435,224 @@ def get_channel_settings(guild_id: int) -> dict[str, int | None]:
         if row
         else {"registration_channel_id": None, "logs_channel_id": None}
     )
+
+
+def get_admin_channel_settings(guild_id: int) -> dict[str, int | None]:
+    with _connect() as connection:
+        channel_row = connection.execute(
+            "SELECT * FROM channel_settings WHERE guild_id = ?",
+            (guild_id,),
+        ).fetchone()
+        staff_row = connection.execute(
+            "SELECT staff_channel_id FROM guild_settings WHERE guild_id = ?",
+            (guild_id,),
+        ).fetchone()
+    settings: dict[str, int | None] = {
+        "registration": channel_row["registration_channel_id"] if channel_row else None,
+        "staff": staff_row["staff_channel_id"] if staff_row else None,
+        "logs": channel_row["logs_channel_id"] if channel_row else None,
+    }
+    for setting, column_name in ADMIN_CHANNEL_COLUMNS.items():
+        settings[setting] = channel_row[column_name] if channel_row else None
+    return settings
+
+
+def set_admin_channel_setting(
+    guild_id: int,
+    setting: str,
+    channel_id: int | None,
+    actor_id: int,
+) -> int | None:
+    if setting == "staff":
+        if channel_id is None:
+            raise ValueError("O canal da staff não pode ser removido.")
+        return set_staff_channel(guild_id, channel_id, actor_id)
+    if setting == "registration":
+        if channel_id is None:
+            raise ValueError("O canal de inscrições não pode ser removido.")
+        return set_registration_channel(guild_id, channel_id, actor_id)
+    if setting == "logs":
+        if channel_id is None:
+            raise ValueError("O canal de logs não pode ser removido.")
+        return set_logs_channel(guild_id, channel_id, actor_id)
+    column_name = ADMIN_CHANNEL_COLUMNS.get(setting)
+    if column_name is None:
+        raise ValueError("A configuração de canal não é válida.")
+
+    with _connect() as connection:
+        row = connection.execute(
+            f"SELECT {column_name} FROM channel_settings WHERE guild_id = ?",
+            (guild_id,),
+        ).fetchone()
+        old_channel_id = (
+            int(row[column_name])
+            if row is not None and row[column_name] is not None
+            else None
+        )
+        if old_channel_id == channel_id:
+            return None
+        if row is None:
+            if channel_id is None:
+                return None
+            connection.execute(
+                f"INSERT INTO channel_settings (guild_id, {column_name}) VALUES (?, ?)",
+                (guild_id, channel_id),
+            )
+        else:
+            connection.execute(
+                f"UPDATE channel_settings SET {column_name} = ? WHERE guild_id = ?",
+                (channel_id, guild_id),
+            )
+        return _insert_audit_event(
+            connection,
+            guild_id=guild_id,
+            event_type="admin_config_changed",
+            actor_id=actor_id,
+            details={
+                "setting": setting,
+                "value_type": "channel",
+                "old_value": old_channel_id,
+                "new_value": channel_id,
+            },
+        )
+
+
+def get_authorized_role_ids(guild_id: int, capability: str) -> list[int]:
+    if capability not in ROLE_CAPABILITY_LABELS:
+        raise ValueError("A permissão administrativa não é válida.")
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT role_id FROM admin_role_permissions
+            WHERE guild_id = ? AND capability = ?
+            ORDER BY role_id
+            """,
+            (guild_id, capability),
+        ).fetchall()
+    return [int(row["role_id"]) for row in rows]
+
+
+def is_capability_configured(guild_id: int, capability: str) -> bool:
+    if capability not in ROLE_CAPABILITY_LABELS:
+        raise ValueError("A permissão administrativa não é válida.")
+    with _connect() as connection:
+        row = connection.execute(
+            """
+            SELECT 1 FROM admin_capability_policies
+            WHERE guild_id = ? AND capability = ?
+            """,
+            (guild_id, capability),
+        ).fetchone()
+    return row is not None
+
+
+def get_authorized_roles(guild_id: int) -> dict[str, list[int]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT capability, role_id FROM admin_role_permissions
+            WHERE guild_id = ?
+            ORDER BY capability, role_id
+            """,
+            (guild_id,),
+        ).fetchall()
+    roles = {capability: [] for capability in ROLE_CAPABILITY_LABELS}
+    for row in rows:
+        roles[row["capability"]].append(int(row["role_id"]))
+    return roles
+
+
+def update_authorized_roles(
+    guild_id: int,
+    capability: str,
+    role_ids: list[int],
+    actor_id: int,
+    *,
+    action: str = "replace",
+) -> int | None:
+    if capability not in ROLE_CAPABILITY_LABELS:
+        raise ValueError("A permissão administrativa não é válida.")
+    if action not in {"add", "remove", "replace", "clear"}:
+        raise ValueError("A alteração de cargos não é válida.")
+    clean_role_ids = sorted({int(role_id) for role_id in role_ids})
+    if any(role_id <= 0 or role_id == guild_id for role_id in clean_role_ids):
+        raise ValueError("O cargo @everyone ou um ID inválido não pode ser autorizado.")
+    if action == "clear":
+        clean_role_ids = []
+
+    changed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _connect() as connection:
+        existing_rows = connection.execute(
+            """
+            SELECT role_id FROM admin_role_permissions
+            WHERE guild_id = ? AND capability = ?
+            """,
+            (guild_id, capability),
+        ).fetchall()
+        old_role_ids = sorted(int(row["role_id"]) for row in existing_rows)
+        policy_row = connection.execute(
+            """
+            SELECT 1 FROM admin_capability_policies
+            WHERE guild_id = ? AND capability = ?
+            """,
+            (guild_id, capability),
+        ).fetchone()
+        was_configured = policy_row is not None
+        if action == "add":
+            new_role_ids = sorted(set(old_role_ids) | set(clean_role_ids))
+        elif action == "remove":
+            new_role_ids = sorted(set(old_role_ids) - set(clean_role_ids))
+        else:
+            new_role_ids = clean_role_ids
+        policy_changed = action == "clear" and not was_configured
+        if old_role_ids == new_role_ids and not policy_changed:
+            return None
+
+        if old_role_ids != new_role_ids:
+            connection.execute(
+                """
+                DELETE FROM admin_role_permissions
+                WHERE guild_id = ? AND capability = ?
+                """,
+                (guild_id, capability),
+            )
+            connection.executemany(
+                """
+                INSERT INTO admin_role_permissions (
+                    guild_id, capability, role_id, changed_by, changed_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (guild_id, capability, role_id, actor_id, changed_at)
+                    for role_id in new_role_ids
+                ],
+            )
+        connection.execute(
+            """
+            INSERT INTO admin_capability_policies (
+                guild_id, capability, configured_by, configured_at
+            ) VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id, capability) DO UPDATE SET
+                configured_by = excluded.configured_by,
+                configured_at = excluded.configured_at
+            """,
+            (guild_id, capability, actor_id, changed_at),
+        )
+        return _insert_audit_event(
+            connection,
+            guild_id=guild_id,
+            event_type="admin_config_changed",
+            actor_id=actor_id,
+            details={
+                "setting": capability,
+                "value_type": "roles",
+                "action": action,
+                "old_value": old_role_ids,
+                "new_value": new_role_ids,
+                "old_configured": was_configured,
+                "new_configured": True,
+            },
+        )
 
 
 def get_logs_channel(guild_id: int) -> int | None:
